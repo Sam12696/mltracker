@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>mltracker</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #0f1117; color: #e2e8f0; }
+
+    header { background: #1a1d2e; border-bottom: 1px solid #2d3148; padding: 16px 32px; display: flex; align-items: center; gap: 12px; }
+    header h1 { font-size: 20px; font-weight: 700; color: #7c6af7; letter-spacing: -0.5px; }
+    header span { color: #64748b; font-size: 13px; }
+
+    .container { max-width: 1200px; margin: 0 auto; padding: 32px 24px; }
+
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px; margin-bottom: 32px; }
+    .stat-card { background: #1a1d2e; border: 1px solid #2d3148; border-radius: 10px; padding: 20px; }
+    .stat-card .label { font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; }
+    .stat-card .value { font-size: 28px; font-weight: 700; color: #7c6af7; }
+
+    .section-title { font-size: 14px; font-weight: 600; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 12px; }
+
+    table { width: 100%; border-collapse: collapse; background: #1a1d2e; border: 1px solid #2d3148; border-radius: 10px; overflow: hidden; }
+    th { background: #141625; text-align: left; padding: 12px 16px; font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 1px solid #2d3148; }
+    td { padding: 12px 16px; font-size: 13px; border-bottom: 1px solid #1e2235; vertical-align: middle; }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: #1e2235; cursor: pointer; }
+
+    .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+    .badge-finished { background: #14532d; color: #4ade80; }
+    .badge-running  { background: #1e3a5f; color: #60a5fa; }
+    .badge-failed   { background: #450a0a; color: #f87171; }
+
+    .run-id { font-family: monospace; color: #94a3b8; font-size: 12px; }
+
+    .panel { background: #1a1d2e; border: 1px solid #2d3148; border-radius: 10px; padding: 24px; margin-top: 24px; display: none; }
+    .panel h3 { font-size: 15px; margin-bottom: 16px; color: #e2e8f0; }
+    .kv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+    .kv { background: #141625; border-radius: 6px; padding: 10px 14px; }
+    .kv .k { font-size: 11px; color: #64748b; margin-bottom: 4px; }
+    .kv .v { font-size: 14px; font-weight: 600; color: #e2e8f0; }
+
+    .metric-chart { margin-top: 16px; }
+    .metric-name { font-size: 12px; color: #7c6af7; font-weight: 600; margin-bottom: 6px; }
+    .sparkline { display: flex; align-items: flex-end; gap: 3px; height: 48px; }
+    .bar { background: #7c6af7; border-radius: 2px 2px 0 0; min-width: 8px; flex: 1; transition: background 0.2s; }
+    .bar:hover { background: #a78bfa; }
+
+    #close-btn { float: right; background: none; border: none; color: #64748b; cursor: pointer; font-size: 18px; line-height: 1; }
+    #close-btn:hover { color: #e2e8f0; }
+
+    .empty { text-align: center; color: #64748b; padding: 48px; font-size: 14px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>⚡ mltracker</h1>
+  <span>ML Experiment Dashboard</span>
+</header>
+
+<div class="container">
+
+  <div class="stats">
+    <div class="stat-card"><div class="label">Experiments</div><div class="value" id="stat-experiments">—</div></div>
+    <div class="stat-card"><div class="label">Total Runs</div><div class="value" id="stat-runs">—</div></div>
+    <div class="stat-card"><div class="label">Finished</div><div class="value" id="stat-finished">—</div></div>
+    <div class="stat-card"><div class="label">Failed</div><div class="value" id="stat-failed">—</div></div>
+  </div>
+
+  <div class="section-title">All Runs</div>
+  <table id="runs-table">
+    <thead>
+      <tr>
+        <th>Run ID</th>
+        <th>Experiment</th>
+        <th>Status</th>
+        <th>Duration</th>
+        <th>Params</th>
+        <th>Metrics</th>
+        <th>Started</th>
+      </tr>
+    </thead>
+    <tbody id="runs-body">
+      <tr><td colspan="7" class="empty">Loading…</td></tr>
+    </tbody>
+  </table>
+
+  <div class="panel" id="run-panel">
+    <button id="close-btn" onclick="closePanel()">✕</button>
+    <h3 id="panel-title">Run Detail</h3>
+    <div id="panel-params"></div>
+    <div id="panel-metrics"></div>
+  </div>
+
+</div>
+
+<script>
+  let allRuns = [];
+
+  async function load() {
+    const [expsRes, runsRes] = await Promise.all([
+      fetch('/api/experiments').then(r => r.json()),
+      fetch('/api/runs').then(r => r.json()),
+    ]);
+    allRuns = runsRes;
+
+    document.getElementById('stat-experiments').textContent = expsRes.length;
+    document.getElementById('stat-runs').textContent = runsRes.length;
+    document.getElementById('stat-finished').textContent = runsRes.filter(r => r.status === 'finished').length;
+    document.getElementById('stat-failed').textContent = runsRes.filter(r => r.status === 'failed').length;
+
+    const tbody = document.getElementById('runs-body');
+    if (runsRes.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="7" class="empty">No runs yet. Start tracking with <code>mltracker.start_run()</code></td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = runsRes.map(r => `
+      <tr onclick="showRun('${r.run_id}')">
+        <td class="run-id">${r.run_id.slice(0,8)}…</td>
+        <td>${r.experiment_name}</td>
+        <td><span class="badge badge-${r.status}">${r.status}</span></td>
+        <td>${r.duration_seconds != null ? r.duration_seconds + 's' : '—'}</td>
+        <td>${r.param_count}</td>
+        <td>${r.metric_count}</td>
+        <td>${new Date(r.start_time * 1000).toLocaleString()}</td>
+      </tr>
+    `).join('');
+  }
+
+  async function showRun(runId) {
+    const run = await fetch(`/api/runs/${runId}`).then(r => r.json());
+    document.getElementById('panel-title').textContent =
+      `Run: ${run.run_id.slice(0,8)}… · ${run.experiment_name} · ${run.status}`;
+
+    // Params
+    const paramKeys = Object.keys(run.params);
+    document.getElementById('panel-params').innerHTML = paramKeys.length ? `
+      <div class="section-title" style="margin-top:0">Parameters</div>
+      <div class="kv-grid">
+        ${paramKeys.map(k => `<div class="kv"><div class="k">${k}</div><div class="v">${run.params[k]}</div></div>`).join('')}
+      </div>
+    ` : '';
+
+    // Metrics — sparkline bars
+    const metricKeys = Object.keys(run.metrics);
+    document.getElementById('panel-metrics').innerHTML = metricKeys.length ? `
+      <div class="section-title" style="margin-top:16px">Metrics</div>
+      <div class="kv-grid">
+        ${metricKeys.map(k => {
+          const vals = run.metrics[k].map(m => m.value);
+          const max = Math.max(...vals) || 1;
+          const latest = vals[vals.length - 1];
+          const bars = vals.map(v => {
+            const h = Math.max(4, Math.round((v / max) * 48));
+            return `<div class="bar" style="height:${h}px" title="${v}"></div>`;
+          }).join('');
+          return `<div class="kv">
+            <div class="k">${k} <span style="float:right;color:#7c6af7">${latest}</span></div>
+            <div class="sparkline">${bars}</div>
+          </div>`;
+        }).join('')}
+      </div>
+    ` : '';
+
+    document.getElementById('run-panel').style.display = 'block';
+    document.getElementById('run-panel').scrollIntoView({ behavior: 'smooth' });
+  }
+
+  function closePanel() {
+    document.getElementById('run-panel').style.display = 'none';
+  }
+
+  load();
+  setInterval(load, 10000); // auto-refresh every 10s
+</script>
+</body>
+</html>

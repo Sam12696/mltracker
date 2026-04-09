@@ -1,0 +1,8 @@
+fastapi>=0.100
+uvicorn>=0.22
+pydantic>=2.0
+
+# Dev / testing
+pytest>=7.0
+pytest-cov
+httpx
